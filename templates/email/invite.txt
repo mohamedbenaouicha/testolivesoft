@@ -1,0 +1,10 @@
+Hello ${recipient_name},
+
+An administrator created a ${role} account for ${organization_name}.
+Click the link below to activate your account and set a new password.
+
+Activate: ${activate_url}
+
+If you did not expect this email, please contact ${support_email}.
+
+This is an automated message.

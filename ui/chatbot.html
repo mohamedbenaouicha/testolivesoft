@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Chatbot</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", sans-serif;
+        background: #0f172a;
+        color: #e2e8f0;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      .header {
+        padding: 12px 16px;
+        background: #1e293b;
+        font-weight: 700;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .header input {
+        flex: 1;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: none;
+      }
+      .header button {
+        padding: 8px 12px;
+        border: none;
+        border-radius: 8px;
+        background: #2563eb;
+        color: white;
+        cursor: pointer;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 280px 1fr;
+        flex: 1;
+        min-height: 0;
+      }
+      .sidebar {
+        background: #111827;
+        border-right: 1px solid #1f2937;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-height: 0;
+      }
+      .sidebar h3 {
+        margin: 6px 0;
+        font-size: 14px;
+        color: #94a3b8;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .convo-list {
+        flex: 1;
+        overflow-y: auto;
+        background: #0b1220;
+        border-radius: 8px;
+        padding: 8px;
+        font-size: 13px;
+      }
+      .convo-item {
+        padding: 8px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .convo-item:hover {
+        background: #1f2937;
+      }
+      .convo-item.active {
+        background: #2563eb;
+        color: white;
+      }
+      .chat-area {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .chat {
+        flex: 1;
+        padding: 16px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .message {
+        max-width: 70%;
+        padding: 12px;
+        border-radius: 12px;
+        line-height: 1.4;
+        white-space: pre-wrap;
+      }
+      .user {
+        align-self: flex-end;
+        background: #2563eb;
+        color: white;
+      }
+      .bot {
+        align-self: flex-start;
+        background: #1e293b;
+      }
+      .input-area {
+        display: flex;
+        padding: 12px;
+        background: #1e293b;
+        gap: 10px;
+      }
+      .input-area input {
+        flex: 1;
+        padding: 10px;
+        border-radius: 8px;
+        border: none;
+      }
+      .input-area button {
+        padding: 10px 16px;
+        border: none;
+        border-radius: 8px;
+        background: #2563eb;
+        color: white;
+        cursor: pointer;
+      }
+      .input-area button:disabled {
+        opacity: 0.5;
+      }
+      .muted {
+        color: #94a3b8;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div>Smart Chatbot</div>
+      <input id="baseUrlInput" placeholder="Backend URL (http://localhost:8000)" />
+      <input id="tokenInput" placeholder="Bearer token" />
+      <button id="loadBtn">Load</button>
+      <button id="refreshBtn" style="background: #16a34a;">Refresh</button>
+      <button id="logoutBtn">Logout</button>
+    </div>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <h3>Conversations</h3>
+        <div id="convoList" class="convo-list"></div>
+        <div class="muted">Click a conversation to load messages.</div>
+      </aside>
+
+      <section class="chat-area">
+        <div id="chat" class="chat"></div>
+        <div class="input-area">
+          <input id="messageInput" placeholder="Type a message..." />
+          <button id="sendBtn">Send</button>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      const chat = document.getElementById("chat");
+      const input = document.getElementById("messageInput");
+      const sendBtn = document.getElementById("sendBtn");
+      const loadBtn = document.getElementById("loadBtn");
+      const refreshBtn = document.getElementById("refreshBtn");
+      const tokenInput = document.getElementById("tokenInput");
+      const baseUrlInput = document.getElementById("baseUrlInput");
+      const convoList = document.getElementById("convoList");
+      const logoutBtn = document.getElementById("logoutBtn");
+
+      function getBaseUrl() {
+        return baseUrlInput.value.trim() || "http://localhost:8000";
+      }
+
+      baseUrlInput.value = getBaseUrl();
+      let convId = null;
+
+      // Load from localStorage if available
+      const storedToken = localStorage.getItem("authToken");
+      const storedBaseUrl = localStorage.getItem("baseUrl");
+      if (storedToken) {
+        tokenInput.value = storedToken;
+      }
+      if (storedBaseUrl) {
+        baseUrlInput.value = storedBaseUrl;
+      }
+
+      function authHeaders() {
+        const headers = { "Content-Type": "application/json" };
+        const token = tokenInput.value.trim();
+        if (token) {
+          headers["Authorization"] = `Bearer ${token}`;
+        }
+        return headers;
+      }
+
+      function addMessage(text, type) {
+        const div = document.createElement("div");
+        div.className = "message " + type;
+        div.textContent = text;
+        chat.appendChild(div);
+        chat.scrollTop = chat.scrollHeight;
+        return div;
+      }
+
+      function clearChat() {
+        chat.textContent = "";
+      }
+
+      function setActiveConversation(id) {
+        convId = id;
+        Array.from(convoList.children).forEach((child) => {
+          child.classList.toggle("active", child.dataset.id === id);
+        });
+      }
+
+      async function loadConversations() {
+        convoList.textContent = "Loading...";
+        try {
+          const response = await fetch(`${getBaseUrl()}/chatbot/history`, {
+            headers: authHeaders(),
+          });
+          if (!response.ok) {
+            console.error("Error response:", response.status);
+            convoList.textContent = `Error ${response.status}`;
+            const error = await response.json();
+            console.error("Error details:", error);
+            return;
+          }
+          const body = await response.json();
+          console.log("Conversations loaded:", body);
+          // FIX: Use 'items' not 'conversations'
+          const items = (body && body.data && body.data.items) || [];
+          convoList.textContent = "";
+          if (!items.length) {
+            convoList.textContent = "No conversations yet.";
+            return;
+          }
+          items.forEach((c) => {
+            const div = document.createElement("div");
+            div.className = "convo-item";
+            div.dataset.id = c.conv_id;
+            const title = c.title && c.title.trim() ? c.title : "Untitled";
+            div.textContent = title;
+            div.onclick = () => {
+              setActiveConversation(c.conv_id);
+              loadMessages(c.conv_id);
+            };
+            convoList.appendChild(div);
+          });
+        } catch (error) {
+          console.error("Load conversations error:", error);
+          convoList.textContent = "Error loading conversations";
+        }
+      }
+
+      async function loadMessages(id) {
+        if (!id) return;
+        clearChat();
+        try {
+          const response = await fetch(`${getBaseUrl()}/chatbot/messages?conv_id=${encodeURIComponent(id)}`, {
+            headers: authHeaders(),
+          });
+          if (!response.ok) {
+            addMessage(`Error ${response.status}`, "bot");
+            console.error("Load messages error:", response.status);
+            return;
+          }
+          const body = await response.json();
+          console.log("Messages loaded:", body);
+          // FIX: Use 'items' not 'messages'
+          const items = (body && body.data && body.data.items) || [];
+          items.forEach((m) => {
+            const type = m.role === "user" ? "user" : "bot";
+            addMessage(m.content || "", type);
+          });
+        } catch (error) {
+          console.error("Load messages error:", error);
+          addMessage("Error loading messages", "bot");
+        }
+      }
+
+      async function sendMessage() {
+        const message = input.value.trim();
+        if (!message) return;
+
+        addMessage(message, "user");
+        input.value = "";
+        sendBtn.disabled = true;
+
+        const botMsg = addMessage("", "bot");
+
+        try {
+          const response = await fetch(`${getBaseUrl()}/chatbot/stream`, {
+            method: "POST",
+            headers: authHeaders(),
+            body: JSON.stringify({
+              message,
+              conv_id: convId
+            })
+          });
+
+          if (!response.ok) {
+            console.error("Stream error:", response.status);
+            botMsg.textContent = `Error ${response.status}`;
+            sendBtn.disabled = false;
+            return;
+          }
+
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          let buffer = "";
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+
+            let parts = buffer.split("\n\n");
+            buffer = parts.pop();
+
+            for (let chunk of parts) {
+              if (chunk.includes("event: meta")) {
+                const data = chunk.split("data:")[1];
+                try {
+                  const json = JSON.parse(data);
+                  if (json.conv_id) {
+                    convId = json.conv_id;
+                    setActiveConversation(convId);
+                  }
+                } catch {}
+              }
+
+              if (chunk.includes("event: token")) {
+                const data = chunk.split("data:")[1] || "";
+                botMsg.textContent += data;
+              }
+            }
+          }
+          sendBtn.disabled = false;
+          // Auto-refresh conversations after message sent
+          loadConversations();
+        } catch (error) {
+          console.error("Send message error:", error);
+          botMsg.textContent = "Error sending message";
+          sendBtn.disabled = false;
+        }
+      }
+
+      loadBtn.onclick = loadConversations;
+      refreshBtn.onclick = loadConversations;
+      sendBtn.onclick = sendMessage;
+      input.addEventListener("keypress", (e) => {
+        if (e.key === "Enter") sendMessage();
+      });
+      logoutBtn.onclick = () => {
+        localStorage.removeItem("authToken");
+        localStorage.removeItem("baseUrl");
+        tokenInput.value = "";
+        baseUrlInput.value = getBaseUrl();
+        clearChat();
+        convoList.textContent = "";
+        convId = null;
+      };
+    </script>
+  </body>
+</html>
